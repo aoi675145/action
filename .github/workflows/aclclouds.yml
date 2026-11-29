@@ -2,7 +2,7 @@ name:  ACLClouds 续期
 on:
   workflow_dispatch:
   schedule:
-    - cron: '51 10 29 11 *' # 下一个: 2026-11-29 10:51 UTC / 2026-11-29 18:51 北京时间 (到期前1天执行)
+    - cron: '57 10 3 12 *' # 下一个: 2026-12-03 10:57 UTC / 2026-12-03 18:57 北京时间 (到期前1天执行)
 
 jobs:
   run_renewal:
