@@ -195,22 +195,21 @@ jobs:
             exit 1
           fi
 
-      - name: 📦 安装 Python 依赖和 UC 驱动
+      - name: 📦 安装 Python 依赖和浏览器
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xdotool
+          if ! command -v google-chrome >/dev/null 2>&1; then
+            sudo apt-get install -y google-chrome-stable
+          fi
           python3 -m pip install --disable-pip-version-check \
             'requests[socks]>=2.32,<3' \
             'websocket-client>=1.8,<2' \
             'python-socks>=2.7,<3' \
-            'seleniumbase>=4.42,<5' \
-            'selenium>=4.35,<5'
-          seleniumbase install uc_driver >/tmp/uc-driver-install.log 2>&1 || {
-            cat /tmp/uc-driver-install.log
-            exit 1
-          }
-          echo "✅ SeleniumBase UC 驱动已准备完成"
+            'pyautogui>=0.9.54,<1' \
+            'python-xlib>=0.33,<1'
           echo "Chrome: $(google-chrome --version 2>/dev/null || google-chrome-stable --version 2>/dev/null || true)"
-          echo "ChromeDriver: $(chromedriver --version 2>/dev/null || true)"
-          python3 -c 'import seleniumbase, selenium; print(f"SeleniumBase: {seleniumbase.__version__}"); print(f"Selenium: {selenium.__version__}")'
+          python3 -c 'import requests, websocket; print("requests", requests.__version__)'
 
       - name: 🚀 执行 OuiHeberg 续期
         env:
@@ -219,7 +218,8 @@ jobs:
           TG_BOT: ${{ secrets.TG_BOT }}
         run: |
           set -o pipefail
-          python3 scripts/ouiheberg/ouiheberg.py 2>&1 | tee ouiheberg-renew.log
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
+            python3 scripts/ouiheberg/ouiheberg.py 2>&1 | tee ouiheberg-renew.log
 
       - name: 🚀 提取续期到期时间
         id: extract_due
