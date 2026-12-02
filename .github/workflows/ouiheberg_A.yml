@@ -219,7 +219,8 @@ jobs:
           TG_BOT: ${{ secrets.TG_BOT }}
         run: |
           set -o pipefail
-          python3 scripts/ouiheberg/ouiheberg.py 2>&1 | tee ouiheberg-renew.log
+          # CDP 方案默认有头运行，CI 无 DISPLAY，必须由 xvfb 提供；否则 Chrome 秒退、调试端口连不上
+          xvfb-run -a python3 scripts/ouiheberg/ouiheberg.py 2>&1 | tee ouiheberg-renew.log
 
       - name: 🚀 提取续期到期时间
         id: extract_due
