@@ -241,6 +241,27 @@ jobs:
           REPO_TOKEN: ${{ secrets.REPO_TOKEN }}
           DUE_DATE: ${{ steps.extract_due.outputs.due_date }}
         run: |
+          # ── 全局 cron 写锁：所有会改 cron/cookie 的 workflow 在这一段排队，避免并发 push 互相挤掉 ──
+          _LK_API="https://api.github.com/repos/${GITHUB_REPOSITORY}"
+          _LK_TOKEN="${{ secrets.REPO_TOKEN }}"
+          [ -z "$_LK_TOKEN" ] && _LK_TOKEN="${{ github.token }}"
+          _lk_acquire() {
+            _sha=$(curl -s -H "Authorization: Bearer $_LK_TOKEN" "$_LK_API/git/ref/heads/main" | python3 -c 'import sys,json;print(json.load(sys.stdin)["object"]["sha"])' 2>/dev/null || true)
+            [ -z "$_sha" ] && return 1
+            for _i in $(seq 1 24); do
+              _c=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$_LK_API/git/refs" -H "Authorization: Bearer $_LK_TOKEN" -H "Accept: application/vnd.github+json" -d "{\"ref\":\"refs/locks/cron-writer\",\"sha\":\"$_sha\"}")
+              [ "$_c" = "201" ] && return 0
+              if [ "$_i" = "18" ]; then
+                echo "[WARN] 锁疑似残留，强制清除后重试"
+                curl -s -o /dev/null -X DELETE "$_LK_API/git/refs/locks/cron-writer" -H "Authorization: Bearer $_LK_TOKEN" || true
+              fi
+              sleep 5
+            done
+            return 1
+          }
+          _lk_release() { curl -s -o /dev/null -X DELETE "$_LK_API/git/refs/locks/cron-writer" -H "Authorization: Bearer $_LK_TOKEN" || true; }
+          trap _lk_release EXIT
+          if _lk_acquire; then echo "[INFO] 🔒 已拿到 cron 写锁"; else echo "::warning::cron 写锁超时，继续执行（可能与他人撞车）"; fi
           set -euo pipefail
 
           # 到期日当天北京时间 09:17 运行，即 UTC 01:17。
