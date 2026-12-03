@@ -347,7 +347,7 @@ jobs:
             [ -z "$_sha" ] && return 1
             for _i in $(seq 1 24); do
               _c=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$_LK_API/git/refs" -H "Authorization: Bearer $_LK_TOKEN" -H "Accept: application/vnd.github+json" -d "{\"ref\":\"refs/locks/cron-writer\",\"sha\":\"$_sha\"}")
-              [ "$_c" = "201" ] && return 0
+              [ "$_c" = "201" ] && { _LK_HELD=1; return 0; }
               if [ "$_i" = "18" ]; then
                 echo "[WARN] 锁疑似残留，强制清除后重试"
                 curl -s -o /dev/null -X DELETE "$_LK_API/git/refs/locks/cron-writer" -H "Authorization: Bearer $_LK_TOKEN" || true
@@ -356,7 +356,7 @@ jobs:
             done
             return 1
           }
-          _lk_release() { curl -s -o /dev/null -X DELETE "$_LK_API/git/refs/locks/cron-writer" -H "Authorization: Bearer $_LK_TOKEN" || true; }
+          _lk_release() { [ "${_LK_HELD:-0}" = "1" ] && curl -s -o /dev/null -X DELETE "$_LK_API/git/refs/locks/cron-writer" -H "Authorization: Bearer $_LK_TOKEN" || true; }
           trap _lk_release EXIT
           if _lk_acquire; then echo "[INFO] 🔒 已拿到 cron 写锁"; else echo "::warning::cron 写锁超时，继续执行（可能与他人撞车）"; fi
           F=scripts/zampto/cookies.txt
