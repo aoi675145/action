@@ -7,6 +7,8 @@ on:
         description: '输出详细调试日志（排障用，日常不要勾）'
         type: boolean
         default: false
+  schedule:
+    - cron: '37 0 * * *'
 
 permissions:
   actions: write

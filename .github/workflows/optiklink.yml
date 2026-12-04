@@ -1,5 +1,7 @@
 name: OptikLink-Keep
 on:
+  schedule:
+    - cron: '40 1 */2 * *'
   workflow_dispatch:
 jobs:
   keepalive:
