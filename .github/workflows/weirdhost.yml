@@ -1,13 +1,13 @@
 name: Weirdhost 续期
 
 on:
-  schedule:
-    # 唯一精确触发源是 cron-job.org 的 job #9015655（到点 POST dispatches）。
-    # 这里的 schedule 只做「每日兜底」：万一 cron-job 那一下没打上来，每天再检查一次，未到期会秒退。
-    - cron: '11 1 * * *'
+  # 触发源只有一个：cron-job.org 的 job #9015655 到点 POST dispatches。
+  # GitHub 自己的 schedule 已删掉——它高负载时会晚几小时甚至整轮丢弃，
+  # 而且会和 cron-job 那次叠成「一天跑两次」。job 没有下次执行时间的情况由
+  # 每日巡检（action_cron_check.py 的 cron-job 段）盯。
   workflow_dispatch:
 
-# dispatch 与兜底可能撞一起，排队不取消，避免两台机器同时续期
+# 手动 dispatch 与 cron-job 那次撞一起时排队不取消，避免两台机器同时续期
 concurrency:
   group: weirdhost-renew
   cancel-in-progress: false
