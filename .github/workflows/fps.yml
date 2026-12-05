@@ -3,8 +3,15 @@ name: Fps.ms 续期
 on:
   workflow_dispatch:
   schedule:
-    # 初始值: 每天 UTC 02:00; 每次运行后自动更新为"到期前 15~20 小时"
-    - cron: '21 14 5 12 *'
+    # 唯一精确触发源是 cron-job.org 的 job #9015654（到点 POST dispatches）。
+    # 这里的 schedule 只做每日兜底：万一 cron-job 那一下没打上来，每天再检查一次（未到续期点会秒退）。
+    - cron: '37 9 * * *'
+
+# dispatch 与兜底可能撞一起，排队不取消
+concurrency:
+  group: fps-renew
+  cancel-in-progress: false
+
 env:
   SCRIPTS_REPO: aoi675145/scripts
   SCRIPTS_DIR: scripts/fps
@@ -123,63 +130,75 @@ jobs:
           fi
           exit "$EXIT_CODE"
 
-      - name: ⏰ 自动修改下次 Cron
+      - name: ⏰ 写回下次触发时间到 cron-job.org
         if: ${{ always() && steps.run_renew.outputs.cron != '' }}
         env:
           REPO_TOKEN: ${{ secrets.REPO_TOKEN }}
           NEXT_CRON: ${{ steps.run_renew.outputs.cron }}
-          WORKFLOW_REF: ${{ github.workflow_ref }}
-          TARGET_REPO: ${{ github.repository }}
         run: |
-          if [ -z "$NEXT_CRON" ]; then
-            echo "⚠️ 未获取到下次运行时间，保留现有调度"
+          # 本 workflow 不 checkout 私库，cron-job.txt 直接按 raw 拉下来
+          curl -sSf -H "Authorization: token ${REPO_TOKEN}" \
+            -o cron-job.txt \
+            "https://raw.githubusercontent.com/${SCRIPTS_REPO}/${SCRIPTS_BRANCH}/${SCRIPTS_DIR}/cron-job.txt"
+          if [ ! -s cron-job.txt ]; then
+            echo "⚠️ 拉取 cron-job.txt 失败，跳过 cron-job 写回"
             exit 0
           fi
           python3 - <<'PYEOF'
-          import base64
-          import json
-          import os
-          import re
-          import urllib.request
+          import json, os, re, sys, urllib.request
+          from datetime import datetime, timedelta
 
-          token = os.environ["REPO_TOKEN"]
-          repo = os.environ["TARGET_REPO"]
-          workflow_ref = os.environ["WORKFLOW_REF"]
-          cron = os.environ["NEXT_CRON"]
-          marker = f"{repo}/"
-          path_ref = workflow_ref.split(marker, 1)[1]
-          path = path_ref.rsplit("@", 1)[0]
-          api = f"https://api.github.com/repos/{repo}/contents/{path}"
-          headers = {
-              "Authorization": f"Bearer {token}",
-              "Accept": "application/vnd.github+json",
-              "X-GitHub-Api-Version": "2022-11-28",
-              "User-Agent": "FPS-Renew",
-          }
-          request = urllib.request.Request(api, headers=headers)
-          with urllib.request.urlopen(request, timeout=30) as response:
-              current = json.load(response)
-          content = base64.b64decode(current["content"]).decode("utf-8")
-          updated, count = re.subn(
-              r"(?m)^(\s*-\s*cron:\s*)['\"][^'\"]+['\"]\s*$",
-              lambda match: f"{match.group(1)}'{cron}'",
-              content,
-              count=1,
-          )
-          if count != 1:
-              raise RuntimeError("未找到工作流 schedule cron")
-          if updated == content:
-              print("ℹ️ Cron 没有变化")
-              raise SystemExit(0)
-          payload = json.dumps({
-              "message": "Update fps.ms renewal schedule",
-              "content": base64.b64encode(updated.encode("utf-8")).decode("ascii"),
-              "sha": current["sha"],
-          }).encode("utf-8")
-          request = urllib.request.Request(api, data=payload, headers={**headers, "Content-Type": "application/json"}, method="PUT")
-          with urllib.request.urlopen(request, timeout=30):
-              pass
-          print(f"✅ Cron 已更新：{cron}（UTC）")
+          CONF = "cron-job.txt"
+          cron = os.environ.get("NEXT_CRON", "").strip()
+          if not re.fullmatch(r"\d{1,2} \d{1,2} \d{1,2} \d{1,2} \*", cron):
+              print("⚠️ NEXT_CRON 异常: %r，跳过" % cron)
+              sys.exit(0)
+
+          def load_conf(path):
+              key = jid = ""
+              for line in open(path, encoding="utf-8"):
+                  line = line.strip()
+                  if not line or line.startswith("#") or "=" not in line:
+                      continue
+                  name, value = line.split("=", 1)
+                  name, value = name.strip().lower(), value.strip()
+                  if name in ("api_key", "cron_job_api_key"):
+                      key = value
+                  elif name.startswith("job_id") or name.startswith("cron_job_id"):
+                      jid = jid or value
+              return key, jid
+
+          key, jid = load_conf(CONF)
+          if not (key and jid):
+              print("⚠️ cron-job.txt 缺 API_KEY/JOB_ID，跳过写回")
+              sys.exit(0)
+
+          mm, hh, dd, mo = (int(x) for x in cron.split()[:4])
+          now = datetime.utcnow()
+          year = now.year + (1 if mo < now.month else 0)
+          nxt = datetime(year, mo, dd, hh, mm)
+          if nxt <= now:
+              print("⚠️ next_run 已过去，改排 30 分钟后")
+              nxt = now.replace(second=0, microsecond=0) + timedelta(minutes=30)
+
+          payload = json.dumps({"job": {"enabled": True, "schedule": {
+              "timezone": "UTC", "expiresAt": 0,
+              "hours": [nxt.hour], "minutes": [nxt.minute],
+              "mdays": [nxt.day], "months": [nxt.month], "wdays": [-1]}}})
+          for attempt in range(3):
+              try:
+                  req = urllib.request.Request(
+                      "https://api.cron-job.org/jobs/%s" % jid,
+                      data=payload.encode(), method="PATCH",
+                      headers={"Authorization": "Bearer " + key,
+                               "Content-Type": "application/json"})
+                  urllib.request.urlopen(req, timeout=30).read()
+                  print("✅ cron-job.org 写回: %s UTC (job %s)" % (nxt.strftime("%Y-%m-%d %H:%M"), jid))
+                  break
+              except Exception as e:
+                  print("⚠️ 第 %d/3 次写回失败: %s" % (attempt + 1, e))
+          else:
+              print("⚠️ cron-job.org 写回失败，等每日兜底那一轮再校正")
           PYEOF
 
       - name: 🧹 清理运行进程和临时文件

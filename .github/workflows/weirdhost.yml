@@ -2,10 +2,15 @@ name: Weirdhost 续期
 
 on:
   schedule:
-    - cron: '21 18 24 10 *'   # 由「写回下次精确运行时间」按 logs.txt 的 nextRun 改写
-    # 每日兜底：万一精确那一次被 GitHub 跳过/写回失败，这里每天再检查一次，未到期会秒退
+    # 唯一精确触发源是 cron-job.org 的 job #9015655（到点 POST dispatches）。
+    # 这里的 schedule 只做「每日兜底」：万一 cron-job 那一下没打上来，每天再检查一次，未到期会秒退。
     - cron: '11 1 * * *'
   workflow_dispatch:
+
+# dispatch 与兜底可能撞一起，排队不取消，避免两台机器同时续期
+concurrency:
+  group: weirdhost-renew
+  cancel-in-progress: false
 
 jobs:
   add_time:
@@ -33,6 +38,7 @@ jobs:
           sparse-checkout: |
             scripts/weirdhost/weirdhost.py
             scripts/weirdhost/logs.txt
+            scripts/weirdhost/cron-job.txt
             scripts/setup_proxy.sh
           sparse-checkout-cone-mode: false
 
@@ -130,19 +136,58 @@ jobs:
           pkill -f sing-box || true
           rm -f sing-box sing-box-config.json sing-box.log
 
-      - name: 📅 写回下次精确运行时间
+      - name: ⏰ 写回下次触发时间到 cron-job.org
         if: always()
         run: |
           python3 - <<'PY'
-          import json, re, subprocess, sys
+          import json, sys, urllib.request
           from datetime import datetime, timedelta
 
           LOG = "private-repo/scripts/weirdhost/logs.txt"
-          WF = ".github/workflows/weirdhost.yml"
+          CONF = "private-repo/scripts/weirdhost/cron-job.txt"
+
+          def load_conf(path):
+              key = jid = ""
+              for line in open(path, encoding="utf-8"):
+                  line = line.strip()
+                  if not line or line.startswith("#") or "=" not in line:
+                      continue
+                  name, value = line.split("=", 1)
+                  name, value = name.strip().lower(), value.strip()
+                  if name in ("api_key", "cron_job_api_key"):
+                      key = value
+                  elif name.startswith("job_id") or name.startswith("cron_job_id"):
+                      jid = jid or value
+              return key, jid
+
+          def write_cron_job(nxt):
+              key, jid = load_conf(CONF)
+              if not (key and jid):
+                  print("[WARN] cron-job.txt 缺 API_KEY/JOB_ID，跳过写回")
+                  return False
+              payload = json.dumps({"job": {"enabled": True, "schedule": {
+                  "timezone": "UTC", "expiresAt": 0,
+                  "hours": [nxt.hour], "minutes": [nxt.minute],
+                  "mdays": [nxt.day], "months": [nxt.month], "wdays": [-1]}}})
+              for attempt in range(3):
+                  try:
+                      req = urllib.request.Request(
+                          "https://api.cron-job.org/jobs/%s" % jid,
+                          data=payload.encode(), method="PATCH",
+                          headers={"Authorization": "Bearer " + key,
+                                   "Content-Type": "application/json"})
+                      urllib.request.urlopen(req, timeout=30).read()
+                      print("✅ cron-job.org 写回: %s UTC (job %s)" % (nxt.strftime("%Y-%m-%d %H:%M"), jid))
+                      return True
+                  except Exception as e:
+                      print("[WARN] 第 %d/3 次写回失败: %s" % (attempt + 1, e))
+              print("[WARN] cron-job.org 写回失败，等每日兜底那一轮再校正")
+              return False
+
           try:
               data = json.load(open(LOG, encoding="utf-8"))
           except Exception as e:
-              print(f"[INFO] 读不到 logs.txt，跳过 cron 写回: {e}")
+              print("[INFO] 读不到 logs.txt，跳过: %s" % e)
               sys.exit(0)
 
           times = []
@@ -159,30 +204,10 @@ jobs:
               sys.exit(0)
 
           nxt = min(times)
-          now = datetime.utcnow()
-          if nxt <= now:
-              print(f"[WARN] nextRun {nxt} 已经过去（上次可能失败），安排 3 小时后重试")
-              nxt = (now + timedelta(hours=3)).replace(second=0, microsecond=0)
-          cron = f"{nxt.minute} {nxt.hour} {nxt.day} {nxt.month} *"
-          txt = open(WF, encoding="utf-8").read()
-          new, n = re.subn(r"^(\s*- cron:\s*)['\"][^'\"]+['\"]",
-                           lambda m: f"{m.group(1)}'{cron}'", txt, count=1, flags=re.M)
-          if not n or new == txt:
-              print(f"[INFO] cron 已是 {cron}，无需写回")
-              sys.exit(0)
-          open(WF, "w", encoding="utf-8").write(new)
-
-          label = nxt.strftime("%Y-%m-%d %H:%M UTC")
-          def git(*a):
-              return subprocess.run(["git", *a], check=False)
-          git("config", "user.name", "github-actions[bot]")
-          git("config", "user.email", "github-actions[bot]@users.noreply.github.com")
-          git("add", WF)
-          git("commit", "-m", f"🔄 下次运行: {label}", "-m", f"Cron: {cron}")
-          git("pull", "--rebase", "--autostash")
-          if git("push").returncode != 0:
-              git("push", "--force-with-lease")
-          print(f"✅ cron 写回: {cron} ({label})")
+          if nxt <= datetime.utcnow():
+              print("[WARN] nextRun %s 已经过去（上次可能失败），安排 3 小时后重试" % nxt)
+              nxt = (datetime.utcnow() + timedelta(hours=3)).replace(second=0, microsecond=0)
+          write_cron_job(nxt)
           PY
 
       - name: 🧹 清理旧的工作流运行记录
