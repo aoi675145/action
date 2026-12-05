@@ -11,12 +11,9 @@ on:
         description: '调试模式（输出链路诊断日志）'
         type: boolean
         default: false
-  schedule:
-    # 唯一精确触发源是 cron-job.org 的 job #9015656（到点 POST dispatches）。
-    # 这里的 schedule 只做每日兜底：万一 cron-job 那一下没打上来，每天再检查一次（未到续期点会秒退）。
-    - cron: '43 5 * * *'
+  # 触发源只有 cron-job.org 的 job #9015656（到点 POST dispatches），不再挂 GitHub schedule。
 
-# dispatch 与兜底可能撞一起，排队不取消
+# 手动 dispatch 与 cron-job 那次撞一起时排队不取消
 concurrency:
   group: hokas-renew
   cancel-in-progress: false

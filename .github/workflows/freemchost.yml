@@ -2,12 +2,9 @@ name: Freemchost 续期
 
 on:
   workflow_dispatch:
-  schedule:
-    # 唯一精确触发源是 cron-job.org 的 job #9015659（到点 POST dispatches）。
-    # 这里的 schedule 只做每日兜底：万一 cron-job 那一下没打上来，每天再检查一次（未到开窗会秒退）。
-    - cron: '17 6 * * *'
+  # 触发源只有 cron-job.org 的 job #9015659（到点 POST dispatches），不再挂 GitHub schedule。
 
-# dispatch 与兜底可能撞一起，排队不取消
+# 手动 dispatch 与 cron-job 那次撞一起时排队不取消
 concurrency:
   group: freemchost-renew
   cancel-in-progress: false
