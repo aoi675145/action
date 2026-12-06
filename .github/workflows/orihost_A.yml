@@ -7,7 +7,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: '15 2 6 12 *'   # 自动更新下次运行时间
+    - cron: '15 2 24 12 *'   # 自动更新下次运行时间
 
 permissions:
   contents: write
