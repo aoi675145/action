@@ -135,7 +135,7 @@ jobs:
 
           with open(workflow_file, 'r', encoding='utf-8') as handle:
               content = handle.read()
-          new_content = re.sub(r"- cron: '.*?'.*",
+          new_content = re.sub(r"- cron: '5 1 13 12 *' # 下一个: 2026-12-13 01:05 UTC / 2026-12-13 09:05 北京时间 (续期日前2天 09:05)
                                f"- cron: '{new_cron}' # 下一个: {next_date_str}",
                                content, count=1)
           with open(workflow_file, 'w', encoding='utf-8') as handle:
