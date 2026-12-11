@@ -4,7 +4,10 @@ on:
 jobs:
   keepalive:
     name: 执行保活
-    runs-on: ubuntu-latest
+    # 钉 22.04：ubuntu-latest 已滚动到 26.04(resolute)，playwright --with-deps 要装的
+    # 字体包(fonts-unifont/xfonts-cyrillic/fonts-wqy-zenhei 等)在 26.04 源里没有候选，
+    # apt 直接 exit 100 把整步判死（2026-12-11 那次失败）。22.04 上依赖齐全。
+    runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:
       - name: 📥 拉取私有代码
@@ -24,7 +27,11 @@ jobs:
         run: |
           pip install --upgrade pip --retries 5 --timeout 60
           pip install playwright --retries 5 --timeout 60
-          python -m playwright install --with-deps chromium
+          # 浏览器安装做成非致命：--with-deps 要跑 apt 装字体包，镜像源一抽风就 exit 100，
+          # 而这套流程首选系统自带 Chrome（channel='chrome'），chromium 只是兜底。
+          python -m playwright install --with-deps chromium \
+            || python -m playwright install chromium \
+            || echo "::warning::chromium 安装失败，运行时回退系统 Chrome"
           # 系统包按需安装：镜像自带就不碰 apt，源不可达也不会把 job 拖死（脚本见 .github/scripts/ensure-apt.sh）
           curl -fsSL --max-time 30 -o /tmp/ensure-apt.sh \
             https://raw.githubusercontent.com/aoi675145/action/main/.github/scripts/ensure-apt.sh \
