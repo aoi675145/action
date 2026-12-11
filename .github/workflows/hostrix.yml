@@ -99,8 +99,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           changed=0
-          for f in scripts/hostrix/session.txt; do
-            if [ -f "$f" ] && ! git diff --quiet -- "$f"; then
+          # session.txt / server_id.txt 都要回写：server_id.txt 是发现失败时的兜底 id
+          for f in scripts/hostrix/session.txt scripts/hostrix/server_id.txt; do
+            if [ -f "$f" ] && [ -n "$(git status --porcelain -- "$f")" ]; then
               git add "$f"
               changed=1
             fi
