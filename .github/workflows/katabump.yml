@@ -429,7 +429,7 @@ jobs:
       - name: ⏰ 写回下次触发到 cron-job.org
         if: always()
         env:
-          CRONJOB_KEY: ${ secrets.CRONJOB_API_AOI }
+          CRONJOB_KEY: ${{ secrets.CRONJOB_API_AOI }}
           JOB_ID: '9068553'
         run: |
           if [ ! -f /tmp/next_cron.txt ]; then
