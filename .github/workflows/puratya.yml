@@ -4,7 +4,7 @@ name: Puratya 续期
 on:
   workflow_dispatch:
   schedule:
-    - cron: "5 1 8 12 *" # 下一个: 2026-12-03 01:05 UTC / 2026-12-03 09:05 北京时间 (续期日前2天 09:05)
+    - cron: '5 1 1 * *'  # cron-job.org 负责准点，这里每月兜底一次
 
 concurrency:
   group: puratya-renew
@@ -133,24 +133,10 @@ jobs:
           next_date_str = (f"{when.strftime('%Y-%m-%d %H:%M')} UTC / "
                            f"{bj_time.strftime('%Y-%m-%d %H:%M')} 北京时间 ({label})")
 
-          with open(workflow_file, 'r', encoding='utf-8') as handle:
-              content = handle.read()
-          new_content = re.sub(r"- cron: '5 1 13 12 *' # 下一个: 2026-12-13 01:05 UTC / 2026-12-13 09:05 北京时间 (续期日前2天 09:05)
-                               f"- cron: '{new_cron}' # 下一个: {next_date_str}",
-                               content, count=1)
-          with open(workflow_file, 'w', encoding='utf-8') as handle:
-              handle.write(new_content)
-          print(f"✅ 已把下一次运行时间更新为: {new_cron} (目标时间: {next_date_str})")
+          with open('/tmp/next_cron.txt', 'w') as handle:
+              handle.write(new_cron)
+          print(f"✅ 下次触发已记录: {new_cron} ({next_date_str})")
           EOF
-
-          git -C action_repo config user.name "github-actions[bot]"
-          git -C action_repo config user.email "github-actions[bot]@users.noreply.github.com"
-          git -C action_repo add .github/workflows/puratya.yml
-          NEXT_LABEL=$(grep -o '下一个: [^()]*' action_repo/.github/workflows/puratya.yml | head -1 | sed 's/下一个: //;s/ *$//')
-          git -C action_repo commit -m "🔄 下次运行: ${NEXT_LABEL:-未知}" || echo "action 仓库没有 Cron 变更需要提交"
-          git -C action_repo remote set-url origin https://x-access-token:${GITHUB_TOKEN}@github.com/aoi675145/action.git
-          git -C action_repo pull --rebase --autostash || true
-          git -C action_repo push
 
       - name: 📨 TG 失败通知
         if: failure() && steps.run_script.conclusion != 'failure'
@@ -173,6 +159,40 @@ jobs:
         run: |
           pkill -f sing-box 2>/dev/null || true
           rm -f sing-box sing-box-config.json sing-box.log sing-box-*.json sing-box-*.log sing-box-*.tar.gz
+
+      - name: ⏰ 写回下次触发到 cron-job.org
+        if: always()
+        env:
+          CRONJOB_KEY: ${ secrets.CRONJOB_API_AOI }
+          JOB_ID: '9068556'
+        run: |
+          if [ ! -f /tmp/next_cron.txt ]; then
+            echo "::warning::没有产出 next_cron.txt，跳过写回"
+            exit 0
+          fi
+          next_cron=$(tr -d '\n\r' < /tmp/next_cron.txt | awk 'NF>=4{print $1, $2, $3, $4}' | head -1)
+          if [ -z "$next_cron" ]; then
+            echo "::warning::next_cron 为空，跳过写回"
+            exit 0
+          fi
+          echo "│ next cron: $next_cron"
+          read -r nMM nHH nDD nMO <<< "$next_cron"
+          TS=$(date -u -d "$(date -u +%Y)-$nMO-$nDD $nHH:$nMM" +%s 2>/dev/null || echo 0)
+          if [ "$TS" -lt "$(date -u +%s)" ]; then
+            TS=$(date -u -d "$(( $(date -u +%Y) + 1 ))-$nMO-$nDD $nHH:$nMM" +%s)
+          fi
+          echo "│ 下次触发: $(date -u -d "@$TS" '+%Y-%m-%d %H:%M UTC')"
+          PAYLOAD=$(printf '{"job":{"enabled":true,"schedule":{"timezone":"UTC","expiresAt":0,"hours":[%s],"minutes":[%s],"mdays":[%s],"months":[%s],"wdays":[-1]}}}' "$nHH" "$nMM" "$nDD" "$nMO")
+          code=$(curl -sS -o /tmp/cj_patch.json -w '%{http_code}' -X PATCH "https://api.cron-job.org/jobs/${JOB_ID}" \
+            -H "Authorization: Bearer ${CRONJOB_KEY}" -H 'Content-Type: application/json' -d "$PAYLOAD")
+          echo "│ PATCH http $code"
+          if [ "$code" != "200" ]; then
+            echo "::error::cron-job.org PATCH 失败"
+            cat /tmp/cj_patch.json || true
+            exit 1
+          fi
+          curl -sS "https://api.cron-job.org/jobs/${JOB_ID}" -H "Authorization: Bearer ${CRONJOB_KEY}" -o /tmp/cj_get.json || true
+          python3 -c "import json,datetime;d=json.load(open('/tmp/cj_get.json')).get('jobDetails',{});n=d.get('nextExecution');print('│ 回读 nextExecution:',datetime.datetime.utcfromtimestamp(n).strftime('%Y-%m-%d %H:%M UTC') if n else 'None')"
 
       - name: 🧹 清理历史运行记录
         if: always()

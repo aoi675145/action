@@ -2,6 +2,8 @@ name: Torchlite 续期
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '43 5 1 * *'  # cron-job.org 负责准点，这里每月兜底一次
 
 concurrency:
   group: torchlite-renew
@@ -105,13 +107,8 @@ jobs:
           fi
           next_cron=$(tr -d '\n\r' < "$NEXT_FILE")
           echo "cron: $next_cron"
-          git -C action_repo fetch origin
-          git -C action_repo reset --hard origin/main
-          sed -i "s/- cron: \".*\"/- cron: \"$next_cron\"/" action_repo/.github/workflows/torchlite.yml
-          git -C action_repo config user.name "github-actions[bot]"
-          git -C action_repo config user.email "github-actions[bot]@users.noreply.github.com"
-          git -C action_repo add .github/workflows/torchlite.yml
-          git -C action_repo diff --cached --quiet || (git -C action_repo commit -m "auto: cron $next_cron" && git -C action_repo push --quiet && echo "✅ Cron 已更新")
+          echo "$next_cron" > /tmp/next_cron.txt
+          echo "│ next cron: $next_cron"
 
       - name: 🍪 回写会话与状态到私库
         if: always()
@@ -160,6 +157,40 @@ jobs:
         run: |
           pkill -f sing-box || true
           rm -f sing-box sing-box-config.json sing-box.log torchlite.log
+
+      - name: ⏰ 写回下次触发到 cron-job.org
+        if: always()
+        env:
+          CRONJOB_KEY: ${ secrets.CRONJOB_API_AOI }
+          JOB_ID: '8816153'
+        run: |
+          if [ ! -f /tmp/next_cron.txt ]; then
+            echo "::warning::没有产出 next_cron.txt，跳过写回"
+            exit 0
+          fi
+          next_cron=$(tr -d '\n\r' < /tmp/next_cron.txt | awk 'NF>=4{print $1, $2, $3, $4}' | head -1)
+          if [ -z "$next_cron" ]; then
+            echo "::warning::next_cron 为空，跳过写回"
+            exit 0
+          fi
+          echo "│ next cron: $next_cron"
+          read -r nMM nHH nDD nMO <<< "$next_cron"
+          TS=$(date -u -d "$(date -u +%Y)-$nMO-$nDD $nHH:$nMM" +%s 2>/dev/null || echo 0)
+          if [ "$TS" -lt "$(date -u +%s)" ]; then
+            TS=$(date -u -d "$(( $(date -u +%Y) + 1 ))-$nMO-$nDD $nHH:$nMM" +%s)
+          fi
+          echo "│ 下次触发: $(date -u -d "@$TS" '+%Y-%m-%d %H:%M UTC')"
+          PAYLOAD=$(printf '{"job":{"enabled":true,"schedule":{"timezone":"UTC","expiresAt":0,"hours":[%s],"minutes":[%s],"mdays":[%s],"months":[%s],"wdays":[-1]}}}' "$nHH" "$nMM" "$nDD" "$nMO")
+          code=$(curl -sS -o /tmp/cj_patch.json -w '%{http_code}' -X PATCH "https://api.cron-job.org/jobs/${JOB_ID}" \
+            -H "Authorization: Bearer ${CRONJOB_KEY}" -H 'Content-Type: application/json' -d "$PAYLOAD")
+          echo "│ PATCH http $code"
+          if [ "$code" != "200" ]; then
+            echo "::error::cron-job.org PATCH 失败"
+            cat /tmp/cj_patch.json || true
+            exit 1
+          fi
+          curl -sS "https://api.cron-job.org/jobs/${JOB_ID}" -H "Authorization: Bearer ${CRONJOB_KEY}" -o /tmp/cj_get.json || true
+          python3 -c "import json,datetime;d=json.load(open('/tmp/cj_get.json')).get('jobDetails',{});n=d.get('nextExecution');print('│ 回读 nextExecution:',datetime.datetime.utcfromtimestamp(n).strftime('%Y-%m-%d %H:%M UTC') if n else 'None')"
 
       - name: 🧹 清理运行记录
         if: always()
