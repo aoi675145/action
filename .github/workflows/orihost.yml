@@ -150,9 +150,20 @@ jobs:
       - name: ⏰ 写回下次触发到 cron-job.org
         if: always()
         env:
-          CRONJOB_KEY: ${{ secrets.CRONJOB_API_AOI }}
-          JOB_ID: '9068557'
+          CRONJOB_FILE: 'scripts_repo/scripts/orihost/cron-job.txt'
+          JOB_KEY_NAME: JOB_ID
         run: |
+          if [ ! -f "$CRONJOB_FILE" ]; then
+            echo "::error::私库 cron-job.txt 不存在: $CRONJOB_FILE"
+            exit 1
+          fi
+          CRONJOB_KEY=$(grep -E '^API_KEY=' "$CRONJOB_FILE" | head -1 | cut -d= -f2-)
+          JOB_ID=$(grep -E "^${JOB_KEY_NAME}=" "$CRONJOB_FILE" | head -1 | cut -d= -f2-)
+          if [ -z "$CRONJOB_KEY" ] || [ -z "$JOB_ID" ]; then
+            echo "::error::cron-job.txt 缺少 API_KEY 或 ${JOB_KEY_NAME}"
+            exit 1
+          fi
+          echo "│ job=${JOB_ID} key_len=${#CRONJOB_KEY}"
           if [ ! -f /tmp/next_cron.txt ]; then
             echo "::warning::没有产出 next_cron.txt，跳过写回"
             exit 0
