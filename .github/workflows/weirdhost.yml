@@ -102,9 +102,13 @@ jobs:
 
       - name: 📦 安装 Python 依赖
         if: steps.check_renew.outputs.need_renew == 'true'
+        timeout-minutes: 15
         run: |
           # pip 直连 pypi，不走代理
-          pip install seleniumbase aiohttp pynacl
+          pip install patchright aiohttp pynacl 'requests[socks]' --retries 5 --timeout 60
+          # patchright 需要真 Chrome（CF 对 bundled chromium 指纹更敏感）
+          python -m patchright install --with-deps chrome >/dev/null 2>&1 \
+            || echo "::warning::patchright chrome 安装失败，运行时回退系统 chromium"
 
       - name: ⚙️ 屏蔽广告域名
         if: steps.check_renew.outputs.need_renew == 'true'
