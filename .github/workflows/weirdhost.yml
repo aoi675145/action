@@ -134,6 +134,17 @@ jobs:
           set -o pipefail
           xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" python weirdhost.py 2>&1 | tee renew.log; exit ${PIPESTATUS[0]}
 
+      - name: 📸 上传续期现场（截图 + 日志）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: weirdhost-debug
+          path: |
+            private-repo/scripts/weirdhost/*.png
+            private-repo/scripts/weirdhost/renew.log
+          if-no-files-found: ignore
+          retention-days: 3
+
       - name: 🧹 清理代理进程和临时文件
         if: always()
         run: |
