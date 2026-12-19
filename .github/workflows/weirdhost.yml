@@ -6,6 +6,12 @@ on:
   # 而且会和 cron-job 那次叠成「一天跑两次」。job 没有下次执行时间的情况由
   # 每日巡检（action_cron_check.py 的 cron-job 段）盯。
   workflow_dispatch:
+    inputs:
+      debug:
+        description: "输出调试日志（CF 诊断 / 页面现场 / 截图 artifact）"
+        type: boolean
+        required: false
+        default: false
 
 # 手动 dispatch 与 cron-job 那次撞一起时排队不取消，避免两台机器同时续期
 concurrency:
@@ -129,13 +135,14 @@ jobs:
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           REPO_TOKEN: ${{ secrets.REPO_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          WEIRDHOST_DEBUG: ${{ inputs.debug }}
         working-directory: private-repo/scripts/weirdhost
         run: |
           set -o pipefail
           xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" python weirdhost.py 2>&1 | tee renew.log; exit ${PIPESTATUS[0]}
 
       - name: 📸 上传续期现场（截图 + 日志）
-        if: always()
+        if: always() && inputs.debug == true
         uses: actions/upload-artifact@v4
         with:
           name: weirdhost-debug
