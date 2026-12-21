@@ -54,7 +54,6 @@ jobs:
         id: run_script
         env:
           PYTHONIOENCODING: utf-8
-          CUTY_DEBUG_SHOT: "1"
           HOSTRIX: ${{ secrets.HOSTRIX }}
           HOSTRIX_SERVER_ID: ${{ vars.HOSTRIX_SERVER_ID }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
