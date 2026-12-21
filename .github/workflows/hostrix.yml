@@ -47,13 +47,14 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb >/dev/null
-          pip install --quiet playwright pyautogui websocket-client
+          pip install --quiet playwright pyautogui websocket-client pillow
           python -m playwright install --with-deps chrome
 
       - name: 🚀 运行续期脚本
         id: run_script
         env:
           PYTHONIOENCODING: utf-8
+          CUTY_DEBUG_SHOT: "1"
           HOSTRIX: ${{ secrets.HOSTRIX }}
           HOSTRIX_SERVER_ID: ${{ vars.HOSTRIX_SERVER_ID }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
