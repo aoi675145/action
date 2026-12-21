@@ -133,7 +133,14 @@ jobs:
           git add scripts/witchly/witchly_coins.py
           if ! git diff --cached --quiet; then
             git commit -m "chore(witchly): refresh session [skip ci]"
-            git push
+            ok=0
+            for _i in 1 2 3; do
+              git pull --rebase --autostash || true
+              if git push; then ok=1; break; fi
+              echo "::warning::回写 push 第 $_i 次被拒，重试"
+              sleep $((_i * 5))
+            done
+            if [ "$ok" != "1" ]; then echo "::error::回写 push 三次都被拒"; exit 1; fi
             echo "✅ session 已推回"
           else
             echo "ℹ️ 状态无变化，跳过推送"

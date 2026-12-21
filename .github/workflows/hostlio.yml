@@ -105,7 +105,14 @@ jobs:
           if [ -f scripts/hostlio/cookies.txt ] && ! git diff --quiet scripts/hostlio/cookies.txt; then
             git add scripts/hostlio/cookies.txt
             git commit -m "chore(hostlio): 自动回写会话 Cookie"
-            git push
+            ok=0
+            for _i in 1 2 3; do
+              git pull --rebase --autostash || true
+              if git push; then ok=1; break; fi
+              echo "::warning::回写 push 第 $_i 次被拒，重试"
+              sleep $((_i * 5))
+            done
+            if [ "$ok" != "1" ]; then echo "::error::回写 push 三次都被拒"; exit 1; fi
             echo "🍪 cookies.txt 已更新并推送"
           else
             echo "🍪 cookies.txt 无变化，跳过提交"

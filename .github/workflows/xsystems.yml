@@ -373,7 +373,14 @@ jobs:
           git commit -m "🔄 下次运行: $(date -u -d '@$TARGET_EPOCH' +'%Y-%m-%d %H:%M') UTC" \
                      -m "下次运行: $(date -u -d '@$TARGET_EPOCH' +'%Y-%m-%d %H:%M') UTC" \
                      -m "Cron: $NEW_CRON"
-          git push
+          ok=0
+          for _i in 1 2 3; do
+            git pull --rebase --autostash || true
+            if git push; then ok=1; break; fi
+            echo "::warning::回写 push 第 $_i 次被拒，重试"
+            sleep $((_i * 5))
+          done
+          if [ "$ok" != "1" ]; then echo "::error::回写 push 三次都被拒"; exit 1; fi
           echo "::notice::✅ Cron 更新成功"
 
       - name: 🧹 清理运行记录

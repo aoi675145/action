@@ -150,7 +150,14 @@ jobs:
           done
           if [ "$changed" = "1" ]; then
             git commit -m "chore(discordbothost): 自动回写会话与状态"
-            git push
+            ok=0
+            for _i in 1 2 3; do
+              git pull --rebase --autostash || true
+              if git push; then ok=1; break; fi
+              echo "::warning::回写 push 第 $_i 次被拒，重试"
+              sleep $((_i * 5))
+            done
+            if [ "$ok" != "1" ]; then echo "::error::回写 push 三次都被拒"; exit 1; fi
             echo "🍪 session.txt 已更新并推送"
           else
             echo "🍪 无变化，跳过提交"
