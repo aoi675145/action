@@ -11,7 +11,7 @@ concurrency:
 jobs:
   renew:
     runs-on: ubuntu-22.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     permissions:
       contents: read
       actions: write
@@ -43,6 +43,13 @@ jobs:
           fi
           NODE_LINK="$HOSTRIX_PROXY" bash private-repo/scripts/setup_proxy.sh
 
+      - name: 🎭 安装浏览器（cuty 广告墙）
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb >/dev/null
+          pip install --quiet playwright
+          python -m playwright install --with-deps chrome
+
       - name: 🚀 运行续期脚本
         id: run_script
         env:
@@ -55,7 +62,9 @@ jobs:
           PROXY_SERVER: ${{ env.PROXY_SERVER }}
         run: |
           set -o pipefail
-          python -u private-repo/scripts/hostrix/hostrix.py renew 2>&1 | tee hostrix.log
+          export TMPDIR=/tmp
+          xvfb-run --auto-servernum --server-args="-screen 0 1366x900x24" \
+            python -u private-repo/scripts/hostrix/hostrix.py renew 2>&1 | tee hostrix.log
 
       - name: 📨 TG 失败通知
         if: failure() && steps.run_script.conclusion != 'failure'
