@@ -47,7 +47,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb >/dev/null
-          pip install --quiet playwright pyautogui
+          pip install --quiet playwright pyautogui websocket-client
           python -m playwright install --with-deps chrome
 
       - name: 🚀 运行续期脚本
