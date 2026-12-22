@@ -1,4 +1,4 @@
-name: XServer 续期 diag
+name: XServer 续期 diag2
 
 on:
   workflow_dispatch:
@@ -52,7 +52,7 @@ jobs:
 
       - name: 🌐 配置代理节点 (sing-box)
         env:
-          XSERVER_PROXY: ${{ secrets.WEIRDHOST_PROXY_NODE }}
+          XSERVER_PROXY: ${{ secrets.XSERVER_PROXY }}
         run: |
           bash scripts/xserver/setup_singbox.sh
 
@@ -61,11 +61,11 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
           XSERVER: ${{ secrets.XSERVER }}
-          XSERVER_PROXY: ${{ secrets.WEIRDHOST_PROXY_NODE }}
+          XSERVER_PROXY: ${{ secrets.XSERVER_PROXY }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           CRON_JOB_API: ${{ secrets.CRON_JOB_API }}
-        run: xvfb-run -a --server-args="-screen 0 1280x800x24" python scripts/xserver/main.py
+        run: xvfb-run -a --server-args="-screen 0 1280x800x24" python scripts/xserver/diag_turnstile.py
 
       - name: 📨 TG 失败通知
         if: failure() && steps.run_script.conclusion != 'failure'
