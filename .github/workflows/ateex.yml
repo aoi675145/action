@@ -1,8 +1,5 @@
 name: Ateex 续期
 
-# 只给 CF 挑战域名用的干净出口（站点出口不变）；留空自动忽略
-env:
-  TURNSTILE_NODE_LINK: ${{ secrets.TURNSTILE_PROXY }}
 
 on:
   workflow_dispatch:
@@ -11,6 +8,8 @@ on:
     - cron: "58 1 2 10 *"
 
 env:
+  # 只给 CF 挑战域名用的干净出口（站点出口不变）
+  TURNSTILE_NODE_LINK: ${{ secrets.TURNSTILE_PROXY }}
   SCRIPTS_REPO: aoi675145/scripts
   SCRIPTS_BRANCH: main
   SCRIPTS_DIR: scripts/ateex

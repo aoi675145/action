@@ -1,8 +1,5 @@
 name: HOKAS 续期
 
-# 只给 CF 挑战域名用的干净出口（站点出口不变）；留空自动忽略
-env:
-  TURNSTILE_NODE_LINK: ${{ secrets.TURNSTILE_PROXY }}
 
 on:
   workflow_dispatch:
@@ -23,6 +20,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # 只给 CF 挑战域名用的干净出口（站点出口不变）
+  TURNSTILE_NODE_LINK: ${{ secrets.TURNSTILE_PROXY }}
   # 定时触发不强制续期；需要跑完整链路时手动 Run workflow 并勾 force。
   SCHEDULE_FORCE: ''
 
