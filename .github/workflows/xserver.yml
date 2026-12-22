@@ -29,7 +29,7 @@ jobs:
         timeout-minutes: 10
         run: |
           # 全部加重试/超时：站点维护期间 runner 拉包也偶发卡死，不能让一步挂满 60 分钟
-          pip install --timeout 20 --retries 3 httpx seleniumbase pyautogui
+          pip install --timeout 20 --retries 3 httpx seleniumbase pyautogui websocket-client
 
           # runner 上的 unattended-upgrades 会长期持有 dpkg 锁，apt 会静默干等十几分钟
           sudo systemctl stop unattended-upgrades 2>/dev/null || true
