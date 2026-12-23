@@ -164,13 +164,35 @@ jobs:
 
       - name: ⏰ 写回下次触发时间到 cron-job.org
         if: always()
+        env:
+          REPO_TOKEN: ${{ secrets.REPO_TOKEN }}
         run: |
           python3 - <<'PY'
-          import json, sys, urllib.request
+          import base64, json, os, sys, time, urllib.request
           from datetime import datetime, timedelta
 
           LOG = "private-repo/scripts/weirdhost/logs.txt"
           CONF = "private-repo/scripts/weirdhost/cron-job.txt"
+          PRIVATE_REPO = "aoi675145/scripts"
+          LOG_PATH = "scripts/weirdhost/logs.txt"
+
+          def load_logs():
+              """优先经 API 读私库远端 logs.txt：续期脚本只经 API 写远端、不改本地 checkout，
+              读本地会拿到本次运行前的旧 nextRun，永远落进「已过期 → 3 小时后重试」的兜底。"""
+              token = os.environ.get("REPO_TOKEN", "").strip()
+              if token:
+                  try:
+                      req = urllib.request.Request(
+                          "https://api.github.com/repos/%s/contents/%s" % (PRIVATE_REPO, LOG_PATH),
+                          headers={"Authorization": "Bearer " + token,
+                                   "Accept": "application/vnd.github+json",
+                                   "User-Agent": "curl/8"})
+                      with urllib.request.urlopen(req, timeout=30) as r:
+                          payload = json.load(r)
+                      return json.loads(base64.b64decode(payload["content"]).decode("utf-8"))
+                  except Exception as e:
+                      print("[WARN] 远端 logs.txt 读取失败，回退本地文件: %s" % e)
+              return json.load(open(LOG, encoding="utf-8"))
 
           def load_conf(path):
               key = jid = ""
@@ -195,6 +217,9 @@ jobs:
                   "timezone": "UTC", "expiresAt": 0,
                   "hours": [nxt.hour], "minutes": [nxt.minute],
                   "mdays": [nxt.day], "months": [nxt.month], "wdays": [-1]}}})
+              # 429 是 cron-job.org 限流：退避后再试，别三连撞
+              # （12-19 那次连撞 3 次 429，排期没写回去，一次性 job 滚到明年、漏了一整轮）
+              waits = [10, 30, 60]
               for attempt in range(3):
                   try:
                       req = urllib.request.Request(
@@ -207,11 +232,13 @@ jobs:
                       return True
                   except Exception as e:
                       print("[WARN] 第 %d/3 次写回失败: %s" % (attempt + 1, e))
+                      if attempt < 2:
+                          time.sleep(waits[attempt])
               print("[WARN] cron-job.org 写回失败，等每日兜底那一轮再校正")
               return False
 
           try:
-              data = json.load(open(LOG, encoding="utf-8"))
+              data = load_logs()
           except Exception as e:
               print("[INFO] 读不到 logs.txt，跳过: %s" % e)
               sys.exit(0)
@@ -235,7 +262,6 @@ jobs:
               nxt = (datetime.utcnow() + timedelta(hours=3)).replace(second=0, microsecond=0)
           write_cron_job(nxt)
           PY
-
       - name: 🧹 清理旧的工作流运行记录
         if: always()
         uses: Mattraks/delete-workflow-runs@v2
