@@ -55,6 +55,7 @@ jobs:
       - name: 🌐 安装并启动代理
         env:
           ZAMPTO_PROXY_NODE: ${{ secrets.ZAMPTO_PROXY_NODE }}
+          TURNSTILE_NODE_LINK: ${{ secrets.TURNSTILE_PROXY }}
         run: |
           if [ -z "${ZAMPTO_PROXY_NODE}" ]; then
             echo "[ERROR] ZAMPTO_PROXY_NODE 未配置，禁止直连"
@@ -253,6 +254,7 @@ jobs:
                   "streamSettings": build_stream_settings(query, host),
               }
 
+          outbound.setdefault("tag", "proxy")
           config = {
               "log": {"loglevel": "warning"},
               "inbounds": [{
@@ -262,6 +264,39 @@ jobs:
               }],
               "outbounds": [outbound],
           }
+
+          turn_link = os.environ.get("TURNSTILE_NODE_LINK", "").strip()
+          if turn_link:
+              tu = urlparse(turn_link)
+              tq = {k: v[-1] for k, v in parse_qs(tu.query).items()}
+              if tu.scheme == "vless" and tu.hostname and tu.port and unquote(tu.username or ""):
+                  config["outbounds"].append({
+                      "protocol": "vless",
+                      "tag": "cf-challenge",
+                      "settings": {
+                          "vnext": [{
+                              "address": tu.hostname,
+                              "port": tu.port,
+                              "users": [{
+                                  "id": unquote(tu.username),
+                                  "encryption": tq.get("encryption", "none"),
+                                  "flow": tq.get("flow", ""),
+                              }],
+                          }]
+                      },
+                      "streamSettings": build_stream_settings(tq, tu.hostname),
+                  })
+                  config["routing"] = {
+                      "domainStrategy": "AsIs",
+                      "rules": [{
+                          "type": "field",
+                          "domain": ["domain:challenges.cloudflare.com"],
+                          "outboundTag": "cf-challenge",
+                      }],
+                  }
+                  print("[INFO] ✅ Turnstile 分流已启用：challenges.cloudflare.com → cf-challenge 出站")
+              else:
+                  print("[WARN] TURNSTILE_NODE_LINK 解析失败，忽略分流（主代理不受影响）")
 
           with open("xray-config.json", "w", encoding="ascii") as f:
               json.dump(config, f, indent=2)
