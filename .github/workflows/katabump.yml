@@ -82,11 +82,14 @@ jobs:
           bash scripts/setup_proxy.sh
           rc=$?
           set -e
-          if [ "$rc" -ne 0 ] || [ "${IS_PROXY:-false}" != "true" ]; then
+          # setup_proxy.sh 把 IS_PROXY/PROXY_SERVER 写进 $GITHUB_ENV，只对后续 step 生效，
+          # 本 step 里要直接读文件判断，不能用 $IS_PROXY
+          if [ "$rc" -ne 0 ] || ! grep -q '^IS_PROXY=true' "$GITHUB_ENV"; then
             echo "::warning::公用代理未就绪（rc=$rc），本次走直连"
             echo "Katabump_PROXY_STATUS=代理状态：直连模式（代理连接失败）" >> $GITHUB_ENV
             exit 0
           fi
+          PROXY_SERVER=$(grep '^PROXY_SERVER=' "$GITHUB_ENV" | tail -1 | cut -d= -f2-)
           echo "Katabump_BROWSER_PROXY=${PROXY_SERVER}" >> $GITHUB_ENV
           echo "Katabump_PROXY_STATUS=代理状态：已启用" >> $GITHUB_ENV
 
