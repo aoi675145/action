@@ -31,6 +31,8 @@ jobs:
         run: |
           pip install --upgrade pip --retries 5 --timeout 60
           pip install playwright --retries 5 --timeout 60
+          # patchright = playwright 的反检测补丁版，Turnstile 用得上（脚本优先 patchright）
+          pip install patchright --retries 5 --timeout 60 || true
           # 浏览器安装做成非致命：--with-deps 要跑 apt 装字体包，镜像源一抽风就 exit 100，
           # 而这套流程首选系统自带 Chrome（channel='chrome'），chromium 只是兜底。
           python -m playwright install --with-deps chromium \
