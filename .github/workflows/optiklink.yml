@@ -26,18 +26,14 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: 📦 安装 Playwright
+      - name: 📦 安装 SeleniumBase
         timeout-minutes: 10
         run: |
           pip install --upgrade pip --retries 5 --timeout 60
-          pip install playwright --retries 5 --timeout 60
-          # patchright = playwright 的反检测补丁版，Turnstile 用得上（脚本优先 patchright）
-          pip install patchright --retries 5 --timeout 60 || true
-          # 浏览器安装做成非致命：--with-deps 要跑 apt 装字体包，镜像源一抽风就 exit 100，
-          # 而这套流程首选系统自带 Chrome（channel='chrome'），chromium 只是兜底。
-          python -m playwright install --with-deps chromium \
-            || python -m playwright install chromium \
-            || echo "::warning::chromium 安装失败，运行时回退系统 Chrome"
+          pip install seleniumbase pyvirtualdisplay --retries 5 --timeout 60
+          # UC 驱动（undetected-chromedriver 补丁版）：预装失败不致命，运行时 SB 还会再试
+          python -m seleniumbase install uc_driver || echo "::warning::uc_driver 预装失败，运行时再试"
+          python -c "import seleniumbase; print('seleniumbase', seleniumbase.__version__)"
           # 系统包按需安装：镜像自带就不碰 apt，源不可达也不会把 job 拖死（脚本见 .github/scripts/ensure-apt.sh）
           curl -fsSL --max-time 30 -o /tmp/ensure-apt.sh \
             https://raw.githubusercontent.com/aoi675145/action/main/.github/scripts/ensure-apt.sh \
