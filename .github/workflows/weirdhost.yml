@@ -117,7 +117,7 @@ jobs:
           # pip 直连 pypi，不走代理
           # 2027-01-01 换栈：patchright 的 playwright 通道在 weirdhost 托管挑战上 180s 0 票
           # （同 day optiklink 切 seleniumbase UC 出票 773 字符），这里对齐 optiklink 配方
-          pip install seleniumbase aiohttp pynacl 'requests[socks]' --retries 5 --timeout 60
+          pip install seleniumbase pillow aiohttp pynacl 'requests[socks]' --retries 5 --timeout 60
           # UC 驱动（undetected-chromedriver 补丁版）：预装失败不致命，运行时 SB 还会再试
           python -m seleniumbase install uc_driver || echo "::warning::uc_driver 预装失败，运行时再试"
           python -c "import seleniumbase; print('seleniumbase', seleniumbase.__version__)"
