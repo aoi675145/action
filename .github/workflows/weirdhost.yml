@@ -2,7 +2,7 @@ name: Weirdhost 续期
 
 # 只给 CF 挑战域名用的干净出口（站点出口不变）；留空自动忽略
 env:
-  TURNSTILE_NODE_LINK: ""  # 2027-01-01 试验：weirdhost 单独关分流，验证托管挑战是否因挑战域名/站点域名出口不一致而永不出票
+  TURNSTILE_NODE_LINK: ${{ secrets.TURNSTILE_PROXY }}
 
 on:
   # 触发源只有一个：cron-job.org 的 job #9015655 到点 POST dispatches。
@@ -115,10 +115,12 @@ jobs:
         timeout-minutes: 15
         run: |
           # pip 直连 pypi，不走代理
-          pip install patchright aiohttp pynacl 'requests[socks]' --retries 5 --timeout 60
-          # patchright 需要真 Chrome（CF 对 bundled chromium 指纹更敏感）
-          python -m patchright install --with-deps chrome >/dev/null 2>&1 \
-            || echo "::warning::patchright chrome 安装失败，运行时回退系统 chromium"
+          # 2027-01-01 换栈：patchright 的 playwright 通道在 weirdhost 托管挑战上 180s 0 票
+          # （同 day optiklink 切 seleniumbase UC 出票 773 字符），这里对齐 optiklink 配方
+          pip install seleniumbase aiohttp pynacl 'requests[socks]' --retries 5 --timeout 60
+          # UC 驱动（undetected-chromedriver 补丁版）：预装失败不致命，运行时 SB 还会再试
+          python -m seleniumbase install uc_driver || echo "::warning::uc_driver 预装失败，运行时再试"
+          python -c "import seleniumbase; print('seleniumbase', seleniumbase.__version__)"
 
       - name: ⚙️ 屏蔽广告域名
         if: steps.check_renew.outputs.need_renew == 'true'
