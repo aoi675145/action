@@ -1,5 +1,9 @@
 name: Lunes Host 自动保活
 
+# 只给 CF 挑战域名用的干净出口（站点出口不变）；留空自动忽略
+env:
+  TURNSTILE_NODE_LINK: ${{ secrets.TURNSTILE_PROXY }}
+
 on:
   schedule:
     # 每10天运行：1号、11号、21号 中午12:12 (北京时间)
@@ -193,6 +197,36 @@ jobs:
                   "streamSettings": build_common_stream(network, security, query, host),
               }
 
+          # 可选：TURNSTILE_NODE_LINK = 只给 CF 挑战域名用的第二出站（challenges.cloudflare.com 走它，
+          # 账号业务流量仍走 LUNES_n_PROXY_NODE，站方看到的出口 IP 不变）
+          turnstile_link = os.environ.get("TURNSTILE_NODE_LINK", "").strip()
+          cf_outbound = None
+          cf_domains = []
+          if turnstile_link:
+              try:
+                  if turnstile_link.startswith("vless://"):
+                      cf_outbound = {"tag": "cf-challenge", **parse_vless(turnstile_link)}
+                  elif turnstile_link.startswith("vmess://"):
+                      cf_outbound = {"tag": "cf-challenge", **parse_vmess(turnstile_link)}
+                  elif turnstile_link.startswith(("socks5://", "socks://")):
+                      _su = urlparse(turnstile_link)
+                      _srv = {"address": _su.hostname, "port": _su.port or 1080}
+                      if _su.username:
+                          _srv["users"] = [{"user": unquote(_su.username), "pass": unquote(_su.password or "")}]
+                      cf_outbound = {"tag": "cf-challenge", "protocol": "socks", "settings": {"servers": [_srv]}}
+                  else:
+                      print("⚠️ TURNSTILE_NODE_LINK 协议不支持（只认 vless:// vmess:// socks5://），忽略分流")
+              except Exception as exc:
+                  print(f"⚠️ TURNSTILE_NODE_LINK 解析失败（{exc}），忽略分流（主代理不受影响）")
+                  cf_outbound = None
+              if cf_outbound:
+                  _base = ["challenges.cloudflare.com", "google.com", "gstatic.com", "recaptcha.net"]
+                  _drop = {d.strip().lower() for d in os.environ.get("CF_SPLIT_DROP", "").split() if d.strip()}
+                  _base = [d for d in _base if d.lower() not in _drop]
+                  _base += [d.strip() for d in os.environ.get("CF_SPLIT_DOMAINS", "").split() if d.strip()]
+                  cf_domains = ["domain:" + d for d in _base]
+                  print("✅ Turnstile/reCAPTCHA 分流已启用：%s → cf-challenge 出站" % ", ".join(_base))
+
           configured = []
           for account_index in range(1, 6):
               node = os.environ.get(f"LUNES_{account_index}_PROXY_NODE", "").strip()
@@ -207,6 +241,18 @@ jobs:
                   raise SystemExit(f"LUNES_{account_index}_PROXY_NODE 仅支持 vless:// 或 vmess:// 节点")
 
               port = 7890 + account_index
+              _rules = []
+              if cf_outbound and cf_domains:
+                  _rules.append({
+                      "type": "field",
+                      "domain": cf_domains,
+                      "outboundTag": "cf-challenge",
+                  })
+              _rules.append({
+                  "type": "field",
+                  "inboundTag": ["http-in"],
+                  "outboundTag": "proxy",
+              })
               xray_config = {
                   "log": {"loglevel": "warning"},
                   "inbounds": [{
@@ -219,14 +265,10 @@ jobs:
                   "outbounds": [
                       {"tag": "proxy", **outbound},
                       {"tag": "direct", "protocol": "freedom", "settings": {}},
-                  ],
+                  ] + ([cf_outbound] if cf_outbound else []),
                   "routing": {
                       "domainStrategy": "AsIs",
-                      "rules": [{
-                          "type": "field",
-                          "inboundTag": ["http-in"],
-                          "outboundTag": "proxy",
-                      }],
+                      "rules": _rules,
                   },
               }
 
