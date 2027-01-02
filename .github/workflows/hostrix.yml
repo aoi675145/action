@@ -54,6 +54,28 @@ jobs:
           pip install --quiet playwright pyautogui websocket-client pillow
           python -m playwright install --with-deps chrome
 
+      - name: 🧩 cf-solve 缓存（过梯子 Turnstile）
+        id: cfsolve-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/cfs
+          key: cf-solve-v1.2.0-linux-x86_64
+
+      - name: 🧩 下载 cf-solve
+        if: steps.cfsolve-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/cfs"
+          curl -fsSL --retry 3 --max-time 240 -o /tmp/cf-solve.tgz \
+            https://github.com/proofofbots/cloudflare-challenge-solver/releases/download/v1.2.0/cloudflare-challenge-solver-Linux-x86_64.tar.gz
+          tar -xzf /tmp/cf-solve.tgz -C "$HOME/cfs"
+
+      - name: 🧩 导出 CF_SOLVE_BIN
+        run: |
+          BIN=$(find "$HOME/cfs" -name cf-solve -type f | head -1)
+          chmod +x "$BIN"
+          echo "CF_SOLVE_BIN=$BIN" >> "$GITHUB_ENV"
+          "$BIN" --version 2>&1 | head -1 || true
+
       - name: 🚀 运行续期脚本
         id: run_script
         env:
